@@ -52,4 +52,25 @@
     <string name="payment">Payment</string>
     <string name="email">Email</string>
     <string name="balances_explainer">Each balance combines every expense and settlement between you and that member. Debts between other members are never merged into yours.</string>
+    <string name="receipts">Receipts</string>
+    <string name="add_receipt">Add receipt</string>
+    <string name="receipts_hint">Attach photos of receipts. They are saved with this expense and visible to everyone in the group.</string>
+    <string name="no_receipts">No receipts attached yet.</string>
+    <string name="remove">Remove</string>
+    <string name="view_receipts">View receipts</string>
+    <string name="delete_receipt">Delete receipt?</string>
+    <string name="saved_receipt">Saved receipt</string>
+    <string name="pending_receipt">New · uploaded when you save</string>
+    <string name="uploaded_by_you">Uploaded by you</string>
+    <string name="reminders">Reminders</string>
+    <string name="send_reminder">Send reminder</string>
+    <string name="no_reminders">No reminders yet. When someone sends you a payment reminder, it will show up here.</string>
+    <string name="no_debtors">No one owes you money right now.</string>
+    <string name="mark_read">Mark as read</string>
+    <string name="mark_unread">Mark as unread</string>
+    <string name="reminder_from">%1$s sent a reminder</string>
+    <string name="remind_member">Remind %1$s</string>
+    <string name="reminder_summary">%1$s owes you %2$s in %3$s.</string>
+    <string name="reminder_sent">Reminder sent</string>
+    <string name="choose_member">Who owes you?</string>
 </resources>

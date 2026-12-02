@@ -341,6 +341,12 @@ public class HistoryActivity extends AppCompatActivity {
                 .setTitle(item.type == TransactionType.EXPENSE ? item.title : TransactionItem.SETTLEMENT_LABEL)
                 .setMessage(text)
                 .setNegativeButton(R.string.close, null);
+        if (item.type == TransactionType.EXPENSE) {
+            View receiptsLink = LayoutInflater.from(this).inflate(R.layout.view_receipts_link, null);
+            receiptsLink.findViewById(R.id.viewReceiptsButton)
+                    .setOnClickListener(v -> openReceipts(item.id));
+            builder.setView(receiptsLink);
+        }
         if (item.createdBy == user.userId) {
             builder.setPositiveButton(R.string.edit, (d, which) -> {
                 if (item.type == TransactionType.EXPENSE) {
@@ -564,6 +570,13 @@ public class HistoryActivity extends AppCompatActivity {
         Intent intent = new Intent(this, ExpenseFormActivity.class);
         intent.putExtra(ExpenseFormActivity.EXTRA_GROUP_ID, groupId);
         intent.putExtra(ExpenseFormActivity.EXTRA_EXPENSE_ID, expenseId);
+        startActivity(intent);
+    }
+
+    /** Opens the receipts attached to an expense; every group member can view them. */
+    private void openReceipts(long expenseId) {
+        Intent intent = new Intent(this, ReceiptsActivity.class);
+        intent.putExtra(ReceiptsActivity.EXTRA_EXPENSE_ID, expenseId);
         startActivity(intent);
     }
 

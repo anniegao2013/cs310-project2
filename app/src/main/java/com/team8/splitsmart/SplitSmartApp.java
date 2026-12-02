@@ -8,11 +8,15 @@ import com.team8.splitsmart.dashboard.HistoryService;
 import com.team8.splitsmart.dashboard.MonthlySummaryService;
 import com.team8.splitsmart.data.ExpenseRepository;
 import com.team8.splitsmart.data.GroupRepository;
+import com.team8.splitsmart.data.ReceiptRepository;
+import com.team8.splitsmart.data.ReminderRepository;
 import com.team8.splitsmart.data.SettlementRepository;
 import com.team8.splitsmart.data.SplitSmartDatabase;
 import com.team8.splitsmart.data.UserRepository;
 import com.team8.splitsmart.expense.AmountValidator;
 import com.team8.splitsmart.expense.ExpenseService;
+import com.team8.splitsmart.expense.ReceiptService;
+import com.team8.splitsmart.reminder.ReminderService;
 import com.team8.splitsmart.settlement.SettlementService;
 import com.team8.splitsmart.split.SplitCalculator;
 import com.team8.splitsmart.usergroup.AuthService;
@@ -29,6 +33,8 @@ public class SplitSmartApp extends Application {
     private AuthService authService;
     private GroupService groupService;
     private ExpenseService expenseService;
+    private ReceiptService receiptService;
+    private ReminderService reminderService;
     private SplitCalculator splitCalculator;
     private BalanceService balanceService;
     private SettlementService settlementService;
@@ -50,6 +56,8 @@ public class SplitSmartApp extends Application {
         UserRepository userRepo = new UserRepository(db);
         GroupRepository groupRepo = new GroupRepository(db);
         ExpenseRepository expenseRepo = new ExpenseRepository(db);
+        ReceiptRepository receiptRepo = new ReceiptRepository(db);
+        ReminderRepository reminderRepo = new ReminderRepository(db);
         SettlementRepository settlementRepo = new SettlementRepository(db);
 
         AmountValidator amountValidator = new AmountValidator();
@@ -57,7 +65,9 @@ public class SplitSmartApp extends Application {
         authService = new AuthService(userRepo, new EmailValidator(), new PasswordHasher());
         groupService = new GroupService(groupRepo, userRepo);
         expenseService = new ExpenseService(expenseRepo, groupRepo, amountValidator, splitCalculator);
+        receiptService = new ReceiptService(receiptRepo, expenseRepo, groupRepo);
         balanceService = new BalanceService(expenseRepo, settlementRepo, userRepo, new BalanceCalculator());
+        reminderService = new ReminderService(reminderRepo, groupRepo, userRepo, balanceService);
         settlementService = new SettlementService(settlementRepo, groupRepo, amountValidator, balanceService);
         historyService = new HistoryService(expenseRepo, settlementRepo, userRepo);
         monthlySummaryService = new MonthlySummaryService(expenseRepo);
@@ -82,6 +92,14 @@ public class SplitSmartApp extends Application {
 
     public ExpenseService expenses() {
         return expenseService;
+    }
+
+    public ReceiptService receipts() {
+        return receiptService;
+    }
+
+    public ReminderService reminders() {
+        return reminderService;
     }
 
     public SplitCalculator splitCalculator() {

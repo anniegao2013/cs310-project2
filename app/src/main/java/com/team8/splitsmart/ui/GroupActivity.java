@@ -330,7 +330,9 @@ public class GroupActivity extends AppCompatActivity {
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
         int id = item.getItemId();
-        if (id == R.id.action_profile) {
+        if (id == R.id.action_reminders) {
+            startActivity(new Intent(this, RemindersActivity.class));
+        } else if (id == R.id.action_profile) {
             onProfileClicked();
         } else if (id == R.id.action_logout) {
             onLogoutClicked();

@@ -1,5 +1,7 @@
 package com.team8.splitsmart.ui;
 
+import android.graphics.Bitmap;
+import android.net.Uri;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -9,11 +11,14 @@ import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 
@@ -27,11 +32,14 @@ import com.team8.splitsmart.ValidationException;
 import com.team8.splitsmart.data.Category;
 import com.team8.splitsmart.data.Expense;
 import com.team8.splitsmart.data.ExpenseSplit;
+import com.team8.splitsmart.data.Receipt;
 import com.team8.splitsmart.data.SplitMethod;
 import com.team8.splitsmart.data.User;
 import com.team8.splitsmart.expense.AmountValidator;
 import com.team8.splitsmart.expense.ExpenseDraft;
 import com.team8.splitsmart.expense.ExpenseService;
+import com.team8.splitsmart.expense.ReceiptImage;
+import com.team8.splitsmart.expense.ReceiptService;
 import com.team8.splitsmart.split.SplitCalculator;
 import com.team8.splitsmart.split.SplitResult;
 import com.team8.splitsmart.usergroup.GroupService;
@@ -39,8 +47,10 @@ import com.team8.splitsmart.usergroup.GroupService;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Add / edit expense form with a live preview of each participant's share. */
 public class ExpenseFormActivity extends AppCompatActivity {
@@ -49,6 +59,7 @@ public class ExpenseFormActivity extends AppCompatActivity {
 
     private final AmountValidator amountValidator = new AmountValidator();
     private ExpenseService expenseService;
+    private ReceiptService receiptService;
     private SplitCalculator splitCalculator;
     private GroupService groupService;
     private User user;
@@ -57,6 +68,10 @@ public class ExpenseFormActivity extends AppCompatActivity {
 
     private List<User> members = new ArrayList<>();
     private final List<ParticipantRow> rows = new ArrayList<>();
+    private final List<Receipt> savedReceipts = new ArrayList<>();
+    private final List<PendingReceipt> pendingReceipts = new ArrayList<>();
+    private final Set<Long> removedReceiptIds = new HashSet<>();
+    private final Map<Long, Bitmap> receiptThumbnails = new HashMap<>();
     private SplitMethod method = SplitMethod.EQUAL;
     private long payerId;
     private SplitResult lastResult;
@@ -71,6 +86,12 @@ public class ExpenseFormActivity extends AppCompatActivity {
     private MaterialButtonToggleGroup methodToggle;
     private TextView previewStatus;
     private Button saveButton;
+    private Button addReceiptButton;
+    private LinearLayout receiptRows;
+    private TextView noReceiptsText;
+
+    private final ActivityResultLauncher<String> pickReceipt =
+            registerForActivityResult(new ActivityResultContracts.GetContent(), this::onReceiptPicked);
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -83,6 +104,7 @@ public class ExpenseFormActivity extends AppCompatActivity {
         getSupportActionBar().setDisplayHomeAsUpEnabled(true);
         SplitSmartApp app = SplitSmartApp.get();
         expenseService = app.expenses();
+        receiptService = app.receipts();
         splitCalculator = app.splitCalculator();
         groupService = app.groups();
         groupId = getIntent().getLongExtra(EXTRA_GROUP_ID, 0);
@@ -98,6 +120,9 @@ public class ExpenseFormActivity extends AppCompatActivity {
         methodToggle = findViewById(R.id.methodToggle);
         previewStatus = findViewById(R.id.previewStatus);
         saveButton = findViewById(R.id.saveButton);
+        addReceiptButton = findViewById(R.id.addReceiptButton);
+        receiptRows = findViewById(R.id.receiptRows);
+        noReceiptsText = findViewById(R.id.noReceiptsText);
 
         ArrayAdapter<Category> categoryAdapter = new ArrayAdapter<>(this,
                 R.layout.item_spinner, Category.values());
@@ -115,6 +140,7 @@ public class ExpenseFormActivity extends AppCompatActivity {
                     : checkedId == R.id.percentButton ? SplitMethod.PERCENTAGE : SplitMethod.EQUAL);
         });
         saveButton.setOnClickListener(v -> onSubmitClicked());
+        addReceiptButton.setOnClickListener(v -> pickReceipt.launch("image/*"));
 
         load();
     }
@@ -124,10 +150,21 @@ public class ExpenseFormActivity extends AppCompatActivity {
             FormData data = new FormData();
             data.members = groupService.getMembers(groupId);
             data.expense = expenseId == 0 ? null : expenseService.getExpense(expenseId);
+            if (expenseId != 0) {
+                data.receipts = receiptService.getReceipts(expenseId, user);
+                for (Receipt receipt : data.receipts) {
+                    data.receiptThumbnails.put(receipt.receiptId, ReceiptImage.decode(receipt.imageData, 640));
+                }
+            }
             return data;
         }, data -> {
             members = data.members;
+            savedReceipts.clear();
+            savedReceipts.addAll(data.receipts);
+            receiptThumbnails.clear();
+            receiptThumbnails.putAll(data.receiptThumbnails);
             buildForm(data.expense);
+            renderReceipts();
             findViewById(R.id.progress).setVisibility(View.GONE);
             findViewById(R.id.content).setVisibility(View.VISIBLE);
         }, message -> {
@@ -278,15 +315,135 @@ public class ExpenseFormActivity extends AppCompatActivity {
         }
         SplitResult split = lastResult;
         saveButton.setEnabled(false);
-        UiAsync.run(this, () -> expenseId == 0
-                ? expenseService.createExpense(draft, split, user)
-                : expenseService.updateExpense(expenseId, draft, split, user), saved -> {
+        addReceiptButton.setEnabled(false);
+        UiAsync.run(this, () -> {
+            Expense saved = expenseId == 0
+                    ? expenseService.createExpense(draft, split, user)
+                    : expenseService.updateExpense(expenseId, draft, split, user);
+            return syncReceipts(saved);
+        }, outcome -> {
+            if (outcome.error != null) {
+                // The expense itself was saved, so keep editing that row instead of creating a duplicate.
+                expenseId = outcome.expense.expenseId;
+                setTitle(R.string.edit_expense);
+                applyReceiptOutcome(outcome);
+                saveButton.setEnabled(true);
+                UiAsync.showError(this, "Expense saved, but a receipt could not be updated: " + outcome.error);
+                return;
+            }
             Toast.makeText(this, expenseId == 0 ? "Expense added" : "Expense updated", Toast.LENGTH_SHORT).show();
             finish();
         }, message -> {
             saveButton.setEnabled(true);
+            addReceiptButton.setEnabled(true);
             UiAsync.showError(this, message);
         });
+    }
+
+    /** Deletes removed receipts and uploads newly picked ones, reporting the first failure if any. */
+    private SaveOutcome syncReceipts(Expense saved) {
+        SaveOutcome outcome = new SaveOutcome(saved);
+        for (Long receiptId : new ArrayList<>(removedReceiptIds)) {
+            try {
+                receiptService.deleteReceipt(receiptId, user);
+                outcome.deletedIds.add(receiptId);
+            } catch (RuntimeException e) {
+                if (outcome.error == null) {
+                    outcome.error = e.getMessage();
+                }
+            }
+        }
+        for (PendingReceipt pending : new ArrayList<>(pendingReceipts)) {
+            try {
+                Receipt stored = receiptService.addReceipt(saved.expenseId, user, pending.fileName,
+                        "image/jpeg", pending.imageData);
+                outcome.uploaded.add(new UploadedReceipt(stored, pending));
+            } catch (RuntimeException e) {
+                if (outcome.error == null) {
+                    outcome.error = e.getMessage();
+                }
+            }
+        }
+        return outcome;
+    }
+
+    private void applyReceiptOutcome(SaveOutcome outcome) {
+        for (Long receiptId : outcome.deletedIds) {
+            removedReceiptIds.remove(receiptId);
+            for (Receipt receipt : new ArrayList<>(savedReceipts)) {
+                if (receipt.receiptId == receiptId) {
+                    savedReceipts.remove(receipt);
+                }
+            }
+            receiptThumbnails.remove(receiptId);
+        }
+        for (UploadedReceipt uploaded : outcome.uploaded) {
+            pendingReceipts.remove(uploaded.pending);
+            savedReceipts.add(uploaded.receipt);
+            receiptThumbnails.put(uploaded.receipt.receiptId, uploaded.pending.thumbnail);
+        }
+        renderReceipts();
+    }
+
+    // ----- Receipts -----
+
+    private void onReceiptPicked(Uri uri) {
+        if (uri == null) {
+            return;
+        }
+        addReceiptButton.setEnabled(false);
+        UiAsync.run(this, () -> {
+            String fileName = ReceiptImage.fileName(getContentResolver(), uri);
+            String imageData = ReceiptImage.encode(getContentResolver(), uri);
+            return new PendingReceipt(fileName, imageData, ReceiptImage.decode(imageData, 640));
+        }, pending -> {
+            addReceiptButton.setEnabled(true);
+            pendingReceipts.add(pending);
+            renderReceipts();
+        }, message -> {
+            addReceiptButton.setEnabled(true);
+            UiAsync.showError(this, message);
+        });
+    }
+
+    private void renderReceipts() {
+        receiptRows.removeAllViews();
+        int shown = 0;
+        for (Receipt receipt : savedReceipts) {
+            if (removedReceiptIds.contains(receipt.receiptId)) {
+                continue;
+            }
+            View row = inflateReceiptRow(receipt.fileName, getString(R.string.saved_receipt),
+                    receiptThumbnails.get(receipt.receiptId), () -> {
+                        removedReceiptIds.add(receipt.receiptId);
+                        renderReceipts();
+                    });
+            receiptRows.addView(row);
+            shown++;
+        }
+        for (PendingReceipt pending : pendingReceipts) {
+            View row = inflateReceiptRow(pending.fileName, getString(R.string.pending_receipt),
+                    pending.thumbnail, () -> {
+                        pendingReceipts.remove(pending);
+                        renderReceipts();
+                    });
+            receiptRows.addView(row);
+            shown++;
+        }
+        noReceiptsText.setVisibility(shown == 0 ? View.VISIBLE : View.GONE);
+        addReceiptButton.setEnabled(true);
+    }
+
+    private View inflateReceiptRow(String fileName, String status, Bitmap thumbnail, Runnable onRemove) {
+        View row = LayoutInflater.from(this).inflate(R.layout.item_receipt_edit, receiptRows, false);
+        ImageView image = row.findViewById(R.id.receiptThumb);
+        if (thumbnail != null) {
+            image.setImageBitmap(thumbnail);
+        }
+        ((TextView) row.findViewById(R.id.receiptName)).setText(fileName);
+        ((TextView) row.findViewById(R.id.receiptStatus)).setText(status);
+        row.findViewById(R.id.removeReceiptButton).setOnClickListener(v -> onRemove.run());
+        return row;
     }
 
     private TextWatcher watcher() {
@@ -336,5 +493,40 @@ public class ExpenseFormActivity extends AppCompatActivity {
     private static class FormData {
         List<User> members;
         Expense expense;
+        List<Receipt> receipts = new ArrayList<>();
+        final Map<Long, Bitmap> receiptThumbnails = new HashMap<>();
+    }
+
+    private static class PendingReceipt {
+        final String fileName;
+        final String imageData;
+        final Bitmap thumbnail;
+
+        PendingReceipt(String fileName, String imageData, Bitmap thumbnail) {
+            this.fileName = fileName;
+            this.imageData = imageData;
+            this.thumbnail = thumbnail;
+        }
+    }
+
+    private static class UploadedReceipt {
+        final Receipt receipt;
+        final PendingReceipt pending;
+
+        UploadedReceipt(Receipt receipt, PendingReceipt pending) {
+            this.receipt = receipt;
+            this.pending = pending;
+        }
+    }
+
+    private static class SaveOutcome {
+        final Expense expense;
+        final List<Long> deletedIds = new ArrayList<>();
+        final List<UploadedReceipt> uploaded = new ArrayList<>();
+        String error;
+
+        SaveOutcome(Expense expense) {
+            this.expense = expense;
+        }
     }
 }
