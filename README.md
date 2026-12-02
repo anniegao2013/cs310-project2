@@ -2,6 +2,22 @@
 
 Android app for splitting group expenses, built by Team 8 for CSCI 310. It's written in Java and uses Supabase as its backend.
 
+## Improvements since Project 2.4
+
+### Receipt management
+
+- Attach one or more photos to an expense when adding or editing it. Images are resized and stored in the database with the expense.
+- Open an expense in group history and choose **View receipts** to see its photos.
+- Any group member can view receipts for that group's expenses. The uploader or the expense creator can delete a receipt.
+
+### In-app payment reminders
+
+- Send a reminder to any group member who currently owes you money. The reminder stores the amount owed at that moment and an optional note.
+- Open **My groups → Reminders** to see reminders you have received, including the sender, amount, group, date and note.
+- Mark reminders as read or unread; the state is saved to the database.
+
+Both features use the existing Supabase backend. If your project was created before them, run the migrations described in Step 2. Their service rules are covered by `ReceiptServiceTest` and `ReminderServiceTest`.
+
 ## Setup
 
 You need [Android Studio](https://developer.android.com/studio) and a Supabase project.
