@@ -47,6 +47,17 @@ create table expense_splits (
     primary key (expense_id, user_id)
 );
 
+-- Receipt photos are stored in the database as base64 text so backups and the REST API stay simple.
+create table receipts (
+    receipt_id   bigserial primary key,
+    expense_id   bigint not null references expenses (expense_id) on delete cascade,
+    file_name    text not null,
+    content_type text not null default 'image/jpeg',
+    image_data   text not null check (length(image_data) > 0),
+    uploaded_by  bigint not null references users (user_id),
+    created_at   timestamptz not null default now()
+);
+
 create table settlements (
     settlement_id bigserial primary key,
     group_id      bigint not null references expense_groups (group_id) on delete cascade,
@@ -62,6 +73,7 @@ create table settlements (
 
 create index on group_memberships (user_id);
 create index on expenses (group_id, created_date);
+create index on receipts (expense_id);
 create index on settlements (group_id, date);
 
 -- Creates a group and its owner's membership in one transaction.
@@ -139,6 +151,7 @@ alter table expense_groups enable row level security;
 alter table group_memberships enable row level security;
 alter table expenses enable row level security;
 alter table expense_splits enable row level security;
+alter table receipts enable row level security;
 alter table settlements enable row level security;
 
 create policy anon_all on users for all to anon using (true) with check (true);
@@ -146,6 +159,7 @@ create policy anon_all on expense_groups for all to anon using (true) with check
 create policy anon_all on group_memberships for all to anon using (true) with check (true);
 create policy anon_all on expenses for all to anon using (true) with check (true);
 create policy anon_all on expense_splits for all to anon using (true) with check (true);
+create policy anon_all on receipts for all to anon using (true) with check (true);
 create policy anon_all on settlements for all to anon using (true) with check (true);
 
 grant usage on schema public to anon;

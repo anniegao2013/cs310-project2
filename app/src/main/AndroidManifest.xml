@@ -25,6 +25,7 @@
         <activity
             android:name=".ui.ExpenseFormActivity"
             android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ui.ReceiptsActivity" />
         <activity android:name=".ui.BalancesActivity" />
     </application>
 </manifest>

@@ -14,6 +14,8 @@ Clone the repo and open the folder in Android Studio. It creates a `local.proper
 
 If your Supabase project is new, paste the contents of `supabase/schema.sql` into the SQL Editor in the Supabase dashboard and run it. Skip this step if you're using a project that's already set up.
 
+If your project was set up before receipt support, run `supabase/add_receipts.sql` once to add the `receipts` table. New projects get it from `schema.sql`.
+
 ### 3. Add your Supabase keys
 
 Add these two lines to `local.properties`. In Android Studio, the file is listed under **Gradle Scripts**.

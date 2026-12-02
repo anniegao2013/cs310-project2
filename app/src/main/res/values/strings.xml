@@ -52,4 +52,14 @@
     <string name="payment">Payment</string>
     <string name="email">Email</string>
     <string name="balances_explainer">Each balance combines every expense and settlement between you and that member. Debts between other members are never merged into yours.</string>
+    <string name="receipts">Receipts</string>
+    <string name="add_receipt">Add receipt</string>
+    <string name="receipts_hint">Attach photos of receipts. They are saved with this expense and visible to everyone in the group.</string>
+    <string name="no_receipts">No receipts attached yet.</string>
+    <string name="remove">Remove</string>
+    <string name="view_receipts">View receipts</string>
+    <string name="delete_receipt">Delete receipt?</string>
+    <string name="saved_receipt">Saved receipt</string>
+    <string name="pending_receipt">New · uploaded when you save</string>
+    <string name="uploaded_by_you">Uploaded by you</string>
 </resources>
