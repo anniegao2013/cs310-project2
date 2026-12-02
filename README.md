@@ -14,7 +14,7 @@ Clone the repo and open the folder in Android Studio. It creates a `local.proper
 
 If your Supabase project is new, paste the contents of `supabase/schema.sql` into the SQL Editor in the Supabase dashboard and run it. Skip this step if you're using a project that's already set up.
 
-If your project was set up before receipt support, run `supabase/add_receipts.sql` once to add the `receipts` table. New projects get it from `schema.sql`.
+If your project was set up before receipt or reminder support, run `supabase/add_receipts.sql` and `supabase/add_reminders.sql` once to add the new tables. New projects get them from `schema.sql`.
 
 ### 3. Add your Supabase keys
 

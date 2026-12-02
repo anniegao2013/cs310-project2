@@ -58,6 +58,20 @@ create table receipts (
     created_at   timestamptz not null default now()
 );
 
+-- Payment reminders are a snapshot of what one member owed another in a group when the reminder was sent.
+create table reminders (
+    reminder_id  bigserial primary key,
+    group_id     bigint not null references expense_groups (group_id) on delete cascade,
+    sender_id    bigint not null references users (user_id),
+    recipient_id bigint not null references users (user_id),
+    amount_cents integer not null check (amount_cents > 0),
+    note         text,
+    is_read      boolean not null default false,
+    created_at   timestamptz not null default now(),
+    read_at      timestamptz,
+    check (sender_id <> recipient_id)
+);
+
 create table settlements (
     settlement_id bigserial primary key,
     group_id      bigint not null references expense_groups (group_id) on delete cascade,
@@ -74,6 +88,7 @@ create table settlements (
 create index on group_memberships (user_id);
 create index on expenses (group_id, created_date);
 create index on receipts (expense_id);
+create index on reminders (recipient_id, created_at desc);
 create index on settlements (group_id, date);
 
 -- Creates a group and its owner's membership in one transaction.
@@ -152,6 +167,7 @@ alter table group_memberships enable row level security;
 alter table expenses enable row level security;
 alter table expense_splits enable row level security;
 alter table receipts enable row level security;
+alter table reminders enable row level security;
 alter table settlements enable row level security;
 
 create policy anon_all on users for all to anon using (true) with check (true);
@@ -160,6 +176,7 @@ create policy anon_all on group_memberships for all to anon using (true) with ch
 create policy anon_all on expenses for all to anon using (true) with check (true);
 create policy anon_all on expense_splits for all to anon using (true) with check (true);
 create policy anon_all on receipts for all to anon using (true) with check (true);
+create policy anon_all on reminders for all to anon using (true) with check (true);
 create policy anon_all on settlements for all to anon using (true) with check (true);
 
 grant usage on schema public to anon;
