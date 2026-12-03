@@ -106,5 +106,5 @@ The HTML report is written to `app/build/reports/androidTests/connected/debug/in
 ### Writing a new test
 
 - Logic that doesn't need Android classes goes in `app/src/test/java/com/team8/splitsmart/`. Annotate methods with `@Test` and use `org.junit.Assert`.
-- UI tests go in `app/src/androidTest/java/com/team8/splitsmart/`. Use `AuthActivityTest` as a template: annotate the class with `@RunWith(AndroidJUnit4.class)`, launch the screen with `ActivityScenarioRule`, then use `onView(withId(...)).perform(...)` and `.check(matches(...))`.
+- UI tests go in `app/src/androidTest/java/com/team8/splitsmart/`. Use `RegistrationBlackBoxTest` as a template: annotate the class with `@RunWith(AndroidJUnit4.class)`, launch the screen with `ActivityScenarioRule`, then use `onView(withId(...)).perform(...)` and `.check(matches(...))`.
 - UI tests that log in or load data talk to the Supabase project in your `local.properties`, so use a test account rather than real data.
