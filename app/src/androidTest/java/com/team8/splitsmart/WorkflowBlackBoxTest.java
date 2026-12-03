@@ -11,6 +11,7 @@ import static androidx.test.espresso.action.ViewActions.scrollTo;
 import static androidx.test.espresso.assertion.ViewAssertions.doesNotExist;
 import static androidx.test.espresso.assertion.ViewAssertions.matches;
 import static androidx.test.espresso.matcher.RootMatchers.isPlatformPopup;
+import static androidx.test.espresso.matcher.ViewMatchers.hasDescendant;
 import static androidx.test.espresso.matcher.ViewMatchers.hasSibling;
 import static androidx.test.espresso.matcher.ViewMatchers.isDisplayed;
 import static androidx.test.espresso.matcher.ViewMatchers.isEnabled;
@@ -208,6 +209,71 @@ public class WorkflowBlackBoxTest {
     private static void selectCategory(String label) {
         onView(withId(R.id.categorySpinner)).perform(scrollTo(), click());
         onData(hasToString(label)).inRoot(isPlatformPopup()).perform(click());
+    }
+
+    /** Waits until no view matches, the inverse of {@link #waitForView(Matcher)}. */
+    private static void waitForGone(Matcher<View> matcher) {
+        long deadline = SystemClock.uptimeMillis() + NETWORK_TIMEOUT;
+        AssertionError last = null;
+        while (SystemClock.uptimeMillis() <= deadline) {
+            try {
+                onView(matcher).check(doesNotExist());
+                return;
+            } catch (AssertionError e) {
+                last = e;
+            }
+            SystemClock.sleep(200);
+        }
+        throw last != null ? last : new AssertionError("View did not disappear: " + matcher);
+    }
+
+    private static void checkParticipant(String label) {
+        onView(allOf(withId(R.id.checkbox), withText(label))).perform(scrollTo(), click());
+    }
+
+    private static void assertShare(String participantLabel, String expected) {
+        onView(allOf(withId(R.id.shareText),
+                hasSibling(allOf(withId(R.id.checkbox), withText(participantLabel)))))
+                .check(matches(withText(expected)));
+    }
+
+    /** Reads the balance row whose primary name is {@code otherName}, disambiguating rows with equal amounts. */
+    private static void assertPairAmount(String otherName, String expected) {
+        onView(allOf(withId(R.id.trailing), hasSibling(hasDescendant(withText(otherName)))))
+                .check(matches(withText(expected)));
+    }
+
+    private static void assertSummaryValue(String label, String expected) {
+        onView(allOf(withId(R.id.value), hasSibling(allOf(withId(R.id.label), withText(label)))))
+                .check(matches(withText(expected)));
+    }
+
+    /**
+     * Registers three accounts so {@code owner} has the lowest user ID, so that when the owner creates the
+     * group and the other two are added as members, the member list (ordered by join date, then user ID) is
+     * [owner, second, third]. That makes the equal-split leftover cent, which goes to the first participant,
+     * land on the owner.
+     */
+    private static void createThreeMemberGroup(Account owner, Account second, Account third) {
+        register(owner);
+        logOut();
+        register(second);
+        logOut();
+        register(third);
+        logOut();
+
+        logIn(owner, PASSWORD);
+        waitForView(allOf(withId(R.id.fab), withText("New group")));
+        createGroup("BB three group " + owner.uscId);
+
+        openMembers();
+        addMember(second.email);
+        waitForView(allOf(withId(R.id.secondary), withText(second.email), isDisplayed()));
+        waitForGone(withText("Member added"));
+        addMember(third.email);
+        waitForView(allOf(withId(R.id.secondary), withText(third.email), isDisplayed()));
+        pressBack();
+        waitForView(allOf(withId(R.id.fab), withText("Add expense")));
     }
 
     // ----- BB-6 through BB-10 -----
@@ -507,5 +573,168 @@ public class WorkflowBlackBoxTest {
         onView(withText("Balances")).perform(click());
         waitForView(allOf(withId(R.id.secondary), withText("Settled up")));
         onView(allOf(withId(R.id.trailing), withText("$0.00"))).check(matches(isDisplayed()));
+    }
+
+    // ----- BB-21 through BB-25 (author: Trent Kobielusz) -----
+
+    /** BB-21: a settlement for the exact amount owed clears the debt on both the history and balances screens. */
+    @Test
+    public void fullSettlementAtExactAmountOwedSettlesUp() {
+        Account owner = new Account("Payer");
+        Account partner = new Account("Partner");
+        createTwoMemberGroup(owner, partner);
+        openExpenseForm();
+        saveExpense("Dinner", "10.00", partner);
+        assertPartnerBalance(partner, "$5.00");
+        pressBack();
+        waitForView(allOf(withId(R.id.title), withText("Dinner")));
+
+        openOverflowMenu();
+        onView(withText("Record settlement")).perform(click());
+        waitForView(allOf(withId(R.id.amountInput), withText("5.00")));
+        onView(withId(android.R.id.button1)).perform(click());
+
+        waitForView(allOf(withId(R.id.title), withText("Settlement")));
+        onView(withId(R.id.historyLabel)).check(matches(withText("History · 2 transactions")));
+
+        String noOpenBalances = "You have no open balances in this group right now. A settlement records a "
+                + "payment between you and a member you owe or who owes you.";
+        openOverflowMenu();
+        onView(withText("Record settlement")).perform(click());
+        waitForText(noOpenBalances);
+        onView(withId(android.R.id.button1)).perform(click());
+        waitForGone(withText(noOpenBalances));
+
+        openOverflowMenu();
+        onView(withText("Balances")).perform(click());
+        waitForView(allOf(withId(R.id.secondary), withText("Settled up")));
+        onView(allOf(withId(R.id.trailing), withText("$0.00"))).check(matches(isDisplayed()));
+        onView(withId(R.id.toPayText)).check(matches(withText("$0.00")));
+        onView(withId(R.id.toReceiveText)).check(matches(withText("$0.00")));
+    }
+
+    /** BB-22: the member who owes money can record their own payment, from their own account. */
+    @Test
+    public void debtorCanRecordTheirOwnPayment() {
+        Account owner = new Account("Payer");
+        Account partner = new Account("Partner");
+        createTwoMemberGroup(owner, partner);
+        openExpenseForm();
+        saveExpense("Dinner", "10.00", partner);
+        assertPartnerBalance(partner, "$5.00");
+        pressBack();
+        waitForView(allOf(withId(R.id.title), withText("Dinner")));
+        pressBack();
+        waitForView(allOf(withId(R.id.fab), withText("New group")));
+
+        logOut();
+        logIn(partner, PASSWORD);
+        waitForView(allOf(withId(R.id.fab), withText("New group")));
+        String groupName = "BB split " + owner.uscId;
+        onView(allOf(withId(R.id.primary), withText(groupName))).perform(click());
+        waitForView(allOf(withId(R.id.title), withText("Dinner")));
+
+        openOverflowMenu();
+        onView(withText("Record settlement")).perform(click());
+        waitForView(allOf(withId(R.id.amountInput), withText("5.00")));
+        onView(withId(R.id.amountInput)).perform(replaceText("2.00"), closeSoftKeyboard());
+        onView(withId(android.R.id.button1)).perform(click());
+
+        waitForView(allOf(withId(R.id.title), withText("Settlement")));
+        onView(allOf(withId(R.id.amount), withText("$2.00"))).check(matches(isDisplayed()));
+
+        openOverflowMenu();
+        onView(withText("Balances")).perform(click());
+        waitForView(allOf(withId(R.id.secondary), withText("You owe " + owner.name)));
+        onView(allOf(withId(R.id.trailing), withText("$3.00"))).check(matches(isDisplayed()));
+        onView(withId(R.id.toPayText)).check(matches(withText("$3.00")));
+        onView(withId(R.id.toReceiveText)).check(matches(withText("$0.00")));
+    }
+
+    /** BB-23: a three-way equal split assigns the one leftover cent exactly once, to the payer. */
+    @Test
+    public void threeWayEqualSplitAssignsLeftoverCentOnce() {
+        Account owner = new Account("Payer");
+        Account second = new Account("Second");
+        Account third = new Account("Third");
+        createThreeMemberGroup(owner, second, third);
+
+        openExpenseForm();
+        onView(withId(R.id.titleInput)).perform(scrollTo(), replaceText("Group dinner"), closeSoftKeyboard());
+        onView(withId(R.id.amountInput)).perform(scrollTo(), replaceText("10.00"), closeSoftKeyboard());
+        checkParticipant(second.name);
+        checkParticipant(third.name);
+
+        waitForText("✓ Shares add up to $10.00");
+        assertShare(owner.name + " (you) · payer", "$3.34");
+        assertShare(second.name, "$3.33");
+        assertShare(third.name, "$3.33");
+
+        submitExpense("Group dinner");
+        onView(allOf(withId(R.id.amount), withText("$10.00"))).check(matches(isDisplayed()));
+
+        openOverflowMenu();
+        onView(withText("Balances")).perform(click());
+        waitForView(allOf(withId(R.id.secondary), withText(second.name + " owes you")));
+        onView(allOf(withId(R.id.secondary), withText(third.name + " owes you"))).check(matches(isDisplayed()));
+        assertPairAmount(second.name, "$3.33");
+        assertPairAmount(third.name, "$3.33");
+        onView(withId(R.id.toReceiveText)).check(matches(withText("$6.66")));
+    }
+
+    /** BB-24: percentage splits that do not total 100% block saving; 100% exactly enables it. */
+    @Test
+    public void percentagesNotTotalingHundredBlockSave() {
+        Account owner = new Account("Payer");
+        Account partner = new Account("Partner");
+        createTwoMemberGroup(owner, partner);
+        openExpenseForm();
+        enterExpense("Percent expense", "20.00", partner);
+        onView(allOf(withId(R.id.percentButton), withText("Percent"))).perform(scrollTo(), click());
+
+        enterShare(owner.name + " (you) · payer", "60");
+        enterShare(partner.name, "39.99");
+        waitForText("Percentages add up to 99.99% but must add up to 100%");
+        onView(withId(R.id.saveButton)).check(matches(not(isEnabled())));
+
+        enterShare(partner.name, "40.01");
+        waitForText("Percentages add up to 100.01% but must add up to 100%");
+        onView(withId(R.id.saveButton)).check(matches(not(isEnabled())));
+
+        enterShare(partner.name, "40");
+        waitForText("✓ Shares add up to $20.00");
+        onView(withId(R.id.saveButton)).check(matches(isEnabled()));
+    }
+
+    /** BB-25: the monthly summary totals spending by category and leaves settlements out of it. */
+    @Test
+    public void monthlySummaryTotalsCategoriesAndExcludesSettlements() {
+        Account owner = new Account("Payer");
+        Account partner = new Account("Partner");
+        createTwoMemberGroup(owner, partner);
+
+        openExpenseForm();
+        selectCategory("Food");
+        saveExpense("Groceries", "12.00", partner);
+
+        openExpenseForm();
+        selectCategory("Transportation");
+        saveExpense("Uber", "8.00", partner);
+
+        openOverflowMenu();
+        onView(withText("Record settlement")).perform(click());
+        waitForView(allOf(withId(R.id.amountInput), withText("10.00")));
+        onView(withId(R.id.amountInput)).perform(replaceText("2.00"), closeSoftKeyboard());
+        onView(withId(android.R.id.button1)).perform(click());
+        waitForView(allOf(withId(R.id.title), withText("Settlement")));
+
+        openOverflowMenu();
+        onView(withText("Monthly summary")).perform(click());
+        waitForView(allOf(withId(R.id.value), hasSibling(allOf(withId(R.id.label), withText("Expenses created")))));
+        assertSummaryValue("Expenses created", "2");
+        assertSummaryValue("Total group spending", "$20.00");
+        assertSummaryValue("🍔  Food", "$12.00");
+        assertSummaryValue("🚗  Transportation", "$8.00");
+        assertSummaryValue("🏠  Housing", "$0.00");
     }
 }
